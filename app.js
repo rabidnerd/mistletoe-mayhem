@@ -46,14 +46,15 @@ async function checkAgent(){
  if(window.MM_OFFLINE)return false;
  try{const r=await fetch('/api/agent-status',{cache:'no-store'});const d=await r.json();agentDetected=!!(d.agentAvailable||d.connectorDetected);agentModeName=d.mode||"offline";}
  catch{agentDetected=false;}
- $('agent-status').textContent=agentModeName==='rules'?'Connected game master · scene-aware rules and autonomous rival. No external language model.':agentDetected?'Conversational GM connected. Fictional moves are sent to the model when used.':'Offline mode available.';
+ $('agent-status').hidden=!(agentDetected&&agentModeName==='gemini');
+ $('agent-status').textContent='Custom moves are sent to the game master service. Please keep them fictional.';
  return agentDetected;
 }
 checkAgent();
 $('start').onclick=async()=>{if($('start').disabled)return;if(window.MM_OFFLINE){localStart(fixture);return;}
- $('start').disabled=true;$('setup-status').textContent='GM is looking up a creature reference…';$('offline').hidden=true;
+ $('start').disabled=true;$('setup-status').textContent='Preparing your adventure…';$('offline').hidden=true;
  try{const enabled=await checkAgent();if(enabled)await startGame(fixture,true);else{let reference=fixture;try{const r=await fetch('/api/encounter',{cache:'no-store'});const x=await r.json();if(r.ok)reference=x;}catch{} localStart(reference);}
- }catch(e){$('setup-status').textContent='Unable to start the agent mode. Choose the offline adventure, or retry.';$('offline').hidden=false;}
+ }catch(e){$('setup-status').textContent='Could not start the connected adventure. Try again or play offline.';$('offline').hidden=false;}
  finally{$('start').disabled=false;}
 };
 $('offline').onclick=()=>localStart(fixture);
@@ -81,7 +82,7 @@ function render(){
  $('stage-badge').textContent=s.winner?'QUEST OVER':s.phase==='handoff'?'PASS THE DEVICE':s.phase==='rival'?'GRIMBLE’S TURN':'YOUR TURN';
  $('handoff').hidden=s.phase!=='handoff';$('next-name').textContent=p.name+', you’re up!';
  $('turn').textContent=p.name+' · '+MM.ROLES[p.role].title+' • '+p.hp+'/'+p.maxHp+' HP'+(p.shield?' • Shield':'');
- $('actions').hidden=s.phase!=='turn';$('free-help').textContent=s.agentMode?'Describe an action using objects or characters in this scene. The impartial GM shows the check and stakes before you commit. Do not enter personal information.':'Offline rules can only match a limited set of intents to existing actions.';$('options').replaceChildren();$('intent').textContent='';pending=null;$('luck').checked=false;$('luck').disabled=!p.luck;
+ $('actions').hidden=s.phase!=='turn';$('free-help').textContent=s.agentMode?'Describe an action using objects or characters in this scene. The impartial GM shows the check and stakes before you commit. Do not enter personal information.':'Describe a move using this location, or pick one of the suggested actions.';$('options').replaceChildren();$('intent').textContent='';pending=null;$('luck').checked=false;$('luck').disabled=!p.luck;
  $('dice-choices').replaceChildren();for(const [color,hex] of Object.entries(DIE_COLORS)){let b=E('button','20','swatch'+(dieColor(p)===color?' active':''));b.type='button';b.title=color+' d20';b.setAttribute('aria-label',color+' d20');b.setAttribute('aria-pressed',String(dieColor(p)===color));b.style.setProperty('--swatch',hex);b.onclick=()=>{if(busy)return;p.dieColor=color;if(state.agentMode)state._colors[p.id]=color;store();for(const x of $('dice-choices').children){const selected=x===b;x.classList.toggle('active',selected);x.setAttribute('aria-pressed',String(selected));}};$('dice-choices').append(b);}
  for(const o of MM.options(s)){let b=E('button',undefined,'choice'+(o.dc?'':' utility'));b.type='button';let body=E('div',undefined,'choice-body');let title=E('strong',o.label);if(o.stance)title.append(E('span',o.stance,'stance '+o.id));body.append(title);if(o.success)body.append(E('span',o.success,'benefit'));if(o.failure)body.append(E('span',o.failure,'risk'));b.append(E('span',GLYPHS[o.id],'glyph'),body);if(o.dc){let stats=E('small',undefined,'stats');stats.append(E('b',MM.odds(o.dc,o.bonus)+'%','chance'),E('span','DC '+o.dc+' · +'+o.bonus));stats.dataset.dc=o.dc;stats.dataset.bonus=o.bonus;b.append(stats);}b.onclick=()=>play(o.id);$('options').append(b);}
  $('luck').onchange=()=>{for(const stats of $('options').querySelectorAll('.stats'))stats.querySelector('.chance').textContent=MM.odds(+stats.dataset.dc,+stats.dataset.bonus,$('luck').checked&&p.luck)+'%';};
@@ -94,12 +95,13 @@ function render(){
  $('last-player-action').textContent=hm?hm.player+' · '+hm.action:'No move yet';
  $('last-player-result').textContent=hm?(s.last?result(s.last)+' • ':'')+hm.detail+(hm.story?' · '+hm.story:'')+(hm.reason?' · GM: '+hm.reason:''):'Choose an action to begin.';
  $('last-rival-action').textContent=s.rivalLast?s.rivalLast.action:(s.winner?'No further rival action':'Waiting for his turn');
- $('last-rival-result').textContent=s.rivalLast?(s.rivalLast.rolls.length?result(s.rivalLast)+' • ':'')+s.rivalLast.detail+(s.rivalLast.story?' · '+s.rivalLast.story:'')+(s.rivalLast.source?' · '+s.rivalLast.source:'')+(s.rivalLast.reason?' · GM: '+s.rivalLast.reason:'') :'';
+ $('last-rival-result').textContent=s.rivalLast?(s.rivalLast.rolls.length?result(s.rivalLast)+' • ':'')+s.rivalLast.detail+(s.rivalLast.story?' · '+s.rivalLast.story:'') :'';
  $('last').textContent=(s.last?'Your last roll: '+result(s.last):'No player roll this turn.')+(s.rivalLast?'\nGrimble: '+result(s.rivalLast):'');
 
  $('log').replaceChildren();for(const line of s.log.slice().reverse()){let e=E('div',undefined,'entry'+(line.speaker==='Rival'?' rival':''));e.append(E('b',line.speaker+' · Round '+line.round),E('div',line.text));$('log').append(e);}
  $('evidence').textContent=s.encounter.source+' · '+s.encounter.name+' · AC '+s.encounter.ac+' · HP '+s.encounter.hp+(s.encounter.route?' · '+s.encounter.route:'')+'. The Cookie Cellar force difficulty changes with this armor reference.';
- $('agent-proof').textContent=s.agentMode?'Server-owned game on Fly Sprite. Encounter tool runs through the scoped connector at game start; server rolls dice, checks custom moves and chooses a rival action. '+(agentModeName==='rules'?'Rules agent; no LLM.':'Conversational GM when enabled.'):'Local game mode; no conversational requests.';
+ $('agent-proof').textContent=s.agentMode?'Server-owned game on Fly Sprite. Encounter tool runs through the scoped connector at game start; server rolls dice, checks custom moves and chooses a rival action. '+(agentModeName==='rules'?'Scene-aware rules engine.':'Conversational game master.'):'Local game mode.';
+ if($('rival-proof'))$('rival-proof').textContent=s.rivalLast?[s.rivalLast.source,s.rivalLast.reason].filter(Boolean).join(' · '):'';
  $('result').hidden=!s.winner;$('again').hidden=!s.winner;if(s.winner){let msg=s.winner==='party'?'The Winter Star is yours!':s.winner==='rival'?'Grimble won the race.':'The party retreated.';$('result').replaceChildren(E('h2',msg));}
 }
 const asleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -130,7 +132,7 @@ async function doRival(){
  if(state.agentMode){const r=await sessionCall('rival',{});fallback=r.fallback||'';accept(r);}
  else{const next=clone(state);MM.resolveRival(next,Math.random,null);state=next;store();}
  const next=state;
- if(next.rivalLast)await showRoll('Grimble’s turn',next.rivalLast.action,next.rivalLast,'obsidian',next.rivalLast.detail,[next.rivalLast.detail,next.rivalLast.story].filter(Boolean).join(' · '),fallback||next.rivalLast.reason||'');
+ if(next.rivalLast)await showRoll('Grimble’s turn',next.rivalLast.action,next.rivalLast,'obsidian',next.rivalLast.detail,[next.rivalLast.detail,next.rivalLast.story].filter(Boolean).join(' · '),(next.rivalLast.reason||'').replace(/^Grimble sees .*?Tactic scores: search \d+, sabotage \d+, recover \d+\. /,''));
 }
 async function resumeRival(){if(busy||!state||state.phase!=='rival')return;busy=true;try{await doRival();render();}catch(e){failConnection(e);}finally{$('roll-overlay').hidden=true;busy=false;}}
 async function play(id,judgment=null){
@@ -156,7 +158,7 @@ $('interpret').onclick=async()=>{
   catch(e){$('intent').textContent=e.message+' You may use a standard choice or retry.';return;}
   finally{busy=false;$('interpret').disabled=false;}
   if(!['check','utility'].includes(match.verdict)){$('intent').textContent=match.reason;return;}
- }else{let x=MM.classify(proposal);if(x.error){$('intent').textContent=x.error;return;}match={approach:x.action,delta:0,reason:'Offline pattern match, not conversational judgment.'};}
+ }else{let x=MM.classify(proposal);if(x.error){$('intent').textContent=x.error;return;}match={approach:x.action,delta:0,reason:'Your move matches this approach.'};}
  let o=MM.options(state).find(x=>x.id===match.approach);if(!o)return;
  let dc=o.dc?Math.max(6,Math.min(20,o.dc+match.delta)):null;
  $('intent').replaceChildren(E('strong',match.action||o.label),E('p',match.reason),E('p',dc?'DC '+dc+' · +'+o.bonus+' · '+MM.odds(dc,o.bonus,$('luck').checked)+'% success':'No die roll required'),E('p','Success: '+(o.success||'Action complete')),E('p',o.failure?'Setback: '+o.failure:''));
